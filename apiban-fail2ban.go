@@ -37,19 +37,24 @@ import (
 	"os/exec"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/apiban/golib"
 )
 
-var configFileLocation string
-var logFile string
-var skipVerify string
+var (
+	configFileLocation string
+	logFile            string
+	skipVerify         string
+	useMulti           bool
+)
 
 func init() {
 	flag.StringVar(&configFileLocation, "config", "", "location of configuration file")
 	flag.StringVar(&logFile, "log", "/var/log/apiban-client.log", "location of log file or - for stdout")
 	flag.StringVar(&skipVerify, "verify", "true", "set to false to skip verify of tls cert")
+	flag.BoolVar(&useMulti, "multi", true, "set to false to use single ip commands")
 
 	if skipVerify == "false" {
 		http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
@@ -171,9 +176,9 @@ func main() {
 			os.Exit(0)
 		}
 
-		for _, ip := range res.IPs {
-			log.Println("sending", ip, "to fail2ban", apiconfig.JAIL)
-			cmd := exec.Command("fail2ban-client", "set", apiconfig.JAIL, "banip", ip)
+		if useMulti {
+			log.Println("sending multiple ips to fail2ban", apiconfig.JAIL)
+			cmd := exec.Command("fail2ban-client", "set", apiconfig.JAIL, "banip", strings.Join(res.IPs, " "))
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				log.Fatalln(err)
@@ -181,6 +186,18 @@ func main() {
 			}
 
 			log.Println("->", string(out[:]))
+		} else {
+			for _, ip := range res.IPs {
+				log.Println("sending", ip, "to fail2ban", apiconfig.JAIL)
+				cmd := exec.Command("fail2ban-client", "set", apiconfig.JAIL, "banip", ip)
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					log.Fatalln(err)
+					os.Exit(0)
+				}
+
+				log.Println("->", string(out[:]))
+			}
 		}
 
 		apiconfig.LKID = res.ID
